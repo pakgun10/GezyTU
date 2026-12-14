@@ -6,7 +6,7 @@ import {
   hashPassword, verifyPassword, createSession, destroySession, userFromToken,
   logAktivitas, isAdmin, isTu, isKepsek, labelPeran, type User,
 } from './auth';
-import { layout, loginPage, pillStatus, subnavAdmin, APP_VERSION } from './views';
+import { layout, loginPage, pillStatus, subnavAdmin, APP_VERSION, PW_EYE_BUTTON } from './views';
 import {
   ssoConfig, authorizeUrl, newSsoState, newCodeVerifier, pkceChallenge,
   stateCocok, parseUserinfo, decideSsoLink,
@@ -182,7 +182,7 @@ app.get('/ganti-sandi', async ({ user }) => {
   return html(layout('Ganti kata sandi', u, `<div class="card" style="max-width:420px;margin:20px auto"><h1>Ganti kata sandi</h1>
     <p class="muted">Kata sandi awal wajib diganti saat login pertama.</p>
     <form method="post" action="/ganti-sandi">
-    <label>Kata sandi baru (min. 8 karakter)</label><input name="password" type="password" required minlength="8" autocomplete="new-password">
+    <label>Kata sandi baru (min. 8 karakter)</label><span class="pw-wrap"><input name="password" type="password" required minlength="8" autocomplete="new-password" data-pw-field>${PW_EYE_BUTTON}</span>
     <div style="margin-top:14px"><button class="btn" style="width:100%">Simpan kata sandi baru</button></div></form></div>`));
 });
 
@@ -1579,7 +1579,7 @@ app.get('/admin/pengguna', async ({ user, query }) => {
     <div class="row"><div><label>Peran</label><select name="peran">
       <option value="TU">Staf TU</option><option value="GURU">Guru</option>
       <option value="ADMIN">Admin</option><option value="ORTU">Orang tua</option></select></div>
-    <div><label>Kata sandi awal (min. 8, wajib diganti)</label><input name="password" type="password" required minlength="8"></div></div>
+    <div><label>Kata sandi awal (min. 8, wajib diganti)</label><span class="pw-wrap"><input name="password" type="password" required minlength="8" autocomplete="new-password" data-pw-field>${PW_EYE_BUTTON}</span></div></div>
     <label class="check"><input type="checkbox" name="kepsek" value="1"> Flag kepala sekolah (hanya berlaku untuk guru)</label>
     <div style="margin-top:12px"><button class="btn">Buat Akun</button></div></form></div>`));
 });

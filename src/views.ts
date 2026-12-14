@@ -7,7 +7,18 @@ import { labelPeran, type User } from './auth';
 // fitur baru yang terlihat pengguna, mayor untuk perubahan pemutus
 // kompatibilitas. APP_VERSION satu-satunya sumber kebenaran versi
 // (footer + /health); package.json mengikuti angka yang sama.
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.1.1';
+
+// Tombol mata lihat/sembunyikan kata sandi (0.1.1, permintaan Pak Gun
+// 14 Des 2026: semua field kata sandi di semua aplikasi Gezy diberi
+// mata). Pola pemakaian: bungkus field dalam <span class="pw-wrap">,
+// beri input atribut data-pw-field, lalu taruh tombol ini sesudahnya.
+// Perilaku (public/app.js, delegasi klik): type password<->text,
+// nilai tidak berubah, type=button (tidak ikut submit), fokus tetap
+// di field, ikon mata <-> mata coret, aria-label "Tampilkan kata
+// sandi"/"Sembunyikan kata sandi". Markup + perilaku sama dengan
+// GezyLogin 1.39.1 — ubah keduanya bersama.
+export const PW_EYE_BUTTON = `<button type="button" class="pw-eye" data-pw-toggle aria-label="Tampilkan kata sandi" aria-pressed="false" title="Tampilkan kata sandi"><svg class="pw-eye-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><svg class="pw-eye-closed" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M3 3l18 18"/><path d="M10.6 5.2A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 3.9M6.6 6.9A16.9 16.9 0 0 0 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button>`;
 
 export const CSS = `
 :root{--bg:#0b0f1a;--card:#161c2e;--card2:#1d2540;--text:#f1f3f9;--muted:#9aa3b8;--line:#2a3352;--accent:#7c5cff;--accent2:#9d8cff;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--input:#0f1526}
@@ -59,6 +70,16 @@ h1{font-size:22px;margin:4px 0 12px}h2{font-size:17px;margin:0 0 10px}.muted{col
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:140px}
 input,select,textarea{background:var(--input);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+/* Tombol mata kata sandi (0.1.1): field dibungkus .pw-wrap, tombol
+   44x44px di kanan, padding-right tetap supaya teks sandi tidak
+   tertutup tombol saat tersembunyi maupun tampil; warna variabel
+   tema jadi ikut gelap/terang. */
+.pw-wrap{position:relative;display:block;max-width:100%}
+.pw-wrap>input{padding-right:52px;min-height:44px}
+.pw-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;height:44px;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;padding:0}
+.pw-eye:hover{color:var(--text)}
+.pw-eye:focus-visible{outline:2px solid var(--accent2);outline-offset:-2px}
+.pw-eye svg[hidden]{display:none}
 .btn{display:inline-block;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;text-decoration:none;text-align:center;min-height:44px}
 .btn.ghost{background:var(--card2);color:var(--text);border:1px solid var(--line)}
 .btn.danger{background:var(--bad)}.btn.ok{background:var(--ok)}
@@ -90,7 +111,7 @@ th{color:var(--muted);font-size:13px}
    tombol grid bukan tombol paling kanan, panel 308px yang menempel
    ke tombol akan meluber keluar layar kiri. */
 .aplikasi-panel{position:fixed;left:12px;right:12px;width:auto;top:68px}}
-@media print{.sidebar,.topbar,.bottombar,.noprint,.footer,.tema-mengambang{display:none!important}.main{margin-left:0}body{background:#fff;color:#000}.card{border:1px solid #999;break-inside:avoid}}
+@media print{.sidebar,.topbar,.bottombar,.noprint,.footer,.tema-mengambang,.pw-eye{display:none!important}.main{margin-left:0}body{background:#fff;color:#000}.card{border:1px solid #999;break-inside:avoid}}
 
 .tabel-bungkus{overflow-x:auto}
 textarea{min-height:90px;resize:vertical}
@@ -247,7 +268,7 @@ export function loginPage(pesan = '', namaSekolah = namaSekolahTampil()): string
     ${pesan ? `<p style="color:var(--bad)">${esc(pesan)}</p>` : ''}
     <form method="post" action="/login">
     <label>Username (NIP)</label><input name="username" autocomplete="username" required>
-    <label>Kata sandi</label><input name="password" type="password" autocomplete="current-password" required>
+    <label>Kata sandi</label><span class="pw-wrap"><input name="password" type="password" autocomplete="current-password" required data-pw-field>${PW_EYE_BUTTON}</span>
     <div style="margin-top:14px"><button class="btn" style="width:100%">Masuk</button></div></form>
     <p class="muted" style="text-align:center;margin:14px 0 8px">atau</p>
     <a class="btn ghost" style="width:100%" href="/auth/sso/start">Masuk dengan GezyLogin</a>
