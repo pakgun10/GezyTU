@@ -1,0 +1,8 @@
+node_modules/
+.env
+*.log
+.DS_Store
+# Berkas unggahan (pindaian surat, arsip, tanda tangan) — data kerja
+# sekolah, tidak pernah masuk repo.
+data/berkas/*
+!data/berkas/.gitkeep
