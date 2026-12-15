@@ -76,9 +76,12 @@ export function syncConfigured(
 }
 
 export class SyncError extends Error {
-  constructor(message: string) {
+  /** Status HTTP Directory bila penolakan datang dari pusat (mis. 401 token kedaluwarsa). */
+  status: number | null;
+  constructor(message: string, status: number | null = null) {
     super(message);
     this.name = 'SyncError';
+    this.status = status;
   }
 }
 
@@ -149,7 +152,7 @@ export async function directoryGet(
   }
   const body: any = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new SyncError(`Directory API menolak ${path}: ${res.status} ${body?.error ?? ''}`.trim());
+    throw new SyncError(`Directory API menolak ${path}: ${res.status} ${body?.error ?? ''}`.trim(), res.status);
   }
   return body;
 }
@@ -268,6 +271,8 @@ export interface SyncReport {
   errors: SyncErrorEntry[];
   catatan: string[];
   runId: number | null;
+  /** Durasi jalan sinkronisasi (0.2.0, untuk laporan status ke pusat). */
+  durasiMs: number;
 }
 
 export const SYNC_GROUPS = ['periode', 'kelas', 'guru', 'tu', 'murid', 'ortu', 'penugasan', 'relasi'] as const;
@@ -476,6 +481,12 @@ export interface RunSyncOpts {
   triggeredBy: { id: number; nama: string } | null;
   fetchFn?: FetchFn;
   env?: Record<string, string | undefined>;
+  /**
+   * Dipanggil sesudah laporan tercatat di sync_runs (0.2.0: pencatatan
+   * keadaan sinkronisasi otomatis + laporan status manual ke pusat).
+   * Best effort — kegagalannya tidak menggagalkan sinkronisasi.
+   */
+  onSelesai?: (report: SyncReport) => Promise<void>;
 }
 
 const STALE_RUN_MS = 15 * 60 * 1000;
@@ -562,6 +573,7 @@ async function executeSync(opts: RunSyncOpts, runId: number): Promise<SyncReport
   const counts = emptyCounts();
   const errors: SyncErrorEntry[] = [];
   const catatan: string[] = [];
+  const mulaiMs = Date.now();
 
   const finish = async (status: 'selesai' | 'gagal'): Promise<SyncReport> => {
     await q(
@@ -573,7 +585,18 @@ async function executeSync(opts: RunSyncOpts, runId: number): Promise<SyncReport
         status, counts,
       });
     }
-    return { mode: opts.mode, status, counts, errors, catatan, runId };
+    const report: SyncReport = {
+      mode: opts.mode, status, counts, errors, catatan, runId,
+      durasiMs: Date.now() - mulaiMs,
+    };
+    if (opts.onSelesai) {
+      try {
+        await opts.onSelesai(report);
+      } catch (e) {
+        console.error('Pencatatan sesudah sinkronisasi gagal:', e);
+      }
+    }
+    return report;
   };
 
   try {

@@ -7,7 +7,7 @@ import { labelPeran, type User } from './auth';
 // fitur baru yang terlihat pengguna, mayor untuk perubahan pemutus
 // kompatibilitas. APP_VERSION satu-satunya sumber kebenaran versi
 // (footer + /health); package.json mengikuti angka yang sama.
-export const APP_VERSION = '0.1.1';
+export const APP_VERSION = '0.2.0';
 
 // Tombol mata lihat/sembunyikan kata sandi (0.1.1, permintaan Pak Gun
 // 14 Des 2026: semua field kata sandi di semua aplikasi Gezy diberi

@@ -16,6 +16,12 @@ import {
   failStaleRuns, SYNC_GROUPS, requestToken, directoryGet,
 } from './sync';
 import {
+  ambilKeadaanSyncOtomatis, aturModeSyncOtomatis, autoSyncDimatikan,
+  catatHasilSinkronisasiManual, jadwalHarianBerikutnya, mintaCekSyncOtomatis,
+  mulaiPenjadwalSyncOtomatis, perkiraanCekBerikutnya, terimaKetukanSync,
+  OFFSET_MENIT_BERKALA, type KeadaanSyncOtomatis,
+} from './sync-otomatis';
+import {
   namaSekolahTampil, muatNamaSekolahTersimpan, segarkanNamaSekolahPusat,
 } from './sekolah';
 import { ambilDaftarAplikasi } from './aplikasi';
@@ -122,6 +128,22 @@ const app = new Elysia()
   });
 
 app.get('/health', () => json({ ok: true, aplikasi: 'gezytu', versi: APP_VERSION }));
+
+// ---------- Ketukan sinkronisasi otomatis GezyLogin (0.2.0) ----------
+// Webhook pusat POST /api/directory-sync/knock: HANYA sinyal bahwa
+// data master berubah. Isi body tidak dipakai; GezyTU mengecek versi
+// + menarik data dengan kredensial sendiri di latar belakang
+// (src/sync-otomatis.ts). Tanpa login sesi. GEZYLOGIN_WEBHOOK_SECRET
+// terisi -> X-Gezy-Signature wajib cocok (sha256=<hex HMAC-SHA256
+// body mentah>), salah ditolak 401. Respons 202 cepat.
+app.post('/api/directory-sync/knock', async ({ request }) => {
+  const bodyMentah = await request.text().catch(() => '');
+  const hasil = terimaKetukanSync(
+    bodyMentah,
+    request.headers.get('x-gezy-signature'),
+  );
+  return json({ ok: hasil.diterima, pesan: hasil.pesan }, hasil.status);
+});
 
 app.get('/public/manifest.json', () => ({
   name: 'GezyTU', short_name: 'GezyTU', display: 'standalone',
@@ -1665,11 +1687,76 @@ const LABEL_GRUP_SYNC: Record<string, string> = {
   murid: 'Murid', ortu: 'Orang tua', penugasan: 'Penugasan', relasi: 'Relasi ortu-anak',
 };
 
+function formatWaktuWib(v: Date | string | null | undefined): string {
+  if (!v) return '—';
+  const d = v instanceof Date ? v : new Date(String(v));
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(d).replace(/\./g, ':') + ' WIB';
+}
+
+const LABEL_STATUS_OTOMATIS: Record<string, string> = {
+  menunggu: 'Menunggu (konfigurasi / sinkronisasi awal manual)',
+  berhasil: 'Berhasil',
+  sebagian: 'Sebagian (ada Baris Gagal)',
+  gagal: 'Gagal',
+};
+
+// Kartu status sinkronisasi otomatis (0.2.0): mode, versi, cek/sinkron
+// terakhir, status + Baris Gagal, perkiraan cek berikut, saklar
+// Otomatis/Manual. Otomatis hanya berjalan sesudah konfigurasi terisi
+// + Sinkronkan Sekarang bersih pernah berhasil (gerbang).
+function kartuSyncOtomatis(keadaan: KeadaanSyncOtomatis | null): string {
+  if (!keadaan) {
+    return `<div class="card"><h2>Sinkronisasi Otomatis</h2>
+    <p><span class="pill warn">Belum siap</span> <span class="muted">Keadaan sinkronisasi otomatis tidak bisa dibaca — jalankan <code>bun run migrate</code> (migrasi 002) lalu restart layanan. Sinkronisasi manual di atas tetap bisa dipakai.</span></p></div>`;
+  }
+  const dimatikan = autoSyncDimatikan();
+  const menitCek = [0, 15, 30, 45].map((m) => `:${String(m + OFFSET_MENIT_BERKALA).padStart(2, '0')}`).join(', ');
+  const cekBerikut = keadaan.mode === 'otomatis' ? perkiraanCekBerikutnya(new Date()) : null;
+  const statusPill = keadaan.status === 'berhasil'
+    ? '<span class="pill ok">Berhasil</span>'
+    : keadaan.status === 'menunggu'
+      ? '<span class="pill warn">Menunggu</span>'
+      : keadaan.status === 'sebagian'
+        ? '<span class="pill warn">Sebagian</span>'
+        : '<span class="pill bad">Gagal</span>';
+  const modeTampil = dimatikan
+    ? 'Dimatikan lewat GEZYLOGIN_AUTO_SYNC=0'
+    : keadaan.mode === 'otomatis' ? 'Otomatis' : 'Manual';
+  return `<div class="card"><h2>Sinkronisasi Otomatis</h2>
+  <p class="muted">Data master ditarik sendiri dari GezyLogin saat pusat mengetuk (webhook), dicek berkala tiap 15 menit (menit ${menitCek} WIB), dan dipaksa sekali sehari 01:00 WIB — jalur terapkan yang sama persis dengan Sinkronkan Sekarang, flag kepsek dan data surat/arsip/layanan tidak disentuh. Otomatis hanya berjalan sesudah konfigurasi secret terisi dan sinkronisasi manual berhasil bersih pernah terjadi${keadaan.gerbangLolos ? ' (gerbang sudah lolos)' : ' (<b>gerbang belum lolos</b> — isi secret, restart, lalu jalankan Sinkronkan Sekarang sekali dan pastikan tanpa Baris Gagal)'}. Baris Gagal membuat status Sebagian dan versi tidak maju, putaran berikutnya mencoba lagi.</p>
+  <div class="tabel-bungkus"><table>
+  <tr><th>Mode</th><td><b>${esc(modeTampil)}</b>${dimatikan ? ' <span class="muted">(saklar di bawah tidak berpengaruh sampai env itu dihapus/diubah lalu restart)</span>' : ''}</td></tr>
+  <tr><th>Versi data master terakhir</th><td>${keadaan.versiTerakhir === null ? 'belum diketahui (cek otomatis pertama akan menyinkronkan sekali untuk menetapkannya)' : esc(keadaan.versiTerakhir)}</td></tr>
+  <tr><th>Cek terakhir</th><td>${esc(formatWaktuWib(keadaan.cekTerakhirAt))}</td></tr>
+  <tr><th>Sinkron terakhir</th><td>${esc(formatWaktuWib(keadaan.sinkronTerakhirAt))}</td></tr>
+  <tr><th>Status</th><td>${statusPill} ${esc(LABEL_STATUS_OTOMATIS[keadaan.status] ?? keadaan.status)}${keadaan.jumlahGagal > 0 ? ` · <b>${keadaan.jumlahGagal} Baris Gagal</b>` : ''}</td></tr>
+  ${keadaan.pesan ? `<tr><th>Pesan</th><td>${esc(keadaan.pesan)}</td></tr>` : ''}
+  <tr><th>Perkiraan cek berikutnya</th><td>${dimatikan || keadaan.mode === 'manual'
+    ? '— (mode Manual/dimatikan; ketukan dan cek berkala tidak menerapkan apa pun)'
+    : `${esc(formatWaktuWib(cekBerikut))} <span class="muted">(berkala; ketukan pusat bisa lebih dulu, paksa harian ${esc(formatWaktuWib(jadwalHarianBerikutnya(new Date())))})</span>`}</td></tr>
+  </table></div>
+  <form method="post" action="/admin/sinkronisasi/mode" style="margin-top:12px">
+    <label>Mode sinkronisasi
+      <select name="mode">
+        <option value="otomatis"${keadaan.mode === 'otomatis' ? ' selected' : ''}>Otomatis (ketukan + berkala + harian)</option>
+        <option value="manual"${keadaan.mode === 'manual' ? ' selected' : ''}>Manual (hanya Sinkronkan Sekarang)</option>
+      </select>
+    </label>
+    <button class="btn" style="margin-top:10px">Simpan Mode</button>
+  </form></div>`;
+}
+
 app.get('/admin/sinkronisasi', async ({ user, query }) => {
   const u = needLogin(user);
   const tolak = needAdmin(u);
   if (tolak) return tolak;
   const [runs, berjalan] = await Promise.all([listSyncRuns(10), getRunningRun()]);
+  const keadaanOtomatis = await ambilKeadaanSyncOtomatis().catch(() => null);
   const terkonfigurasi = syncConfigured();
   return html(layout('Sinkronisasi', u, `${pesanFlash(query)}${subnavAdmin('sinkronisasi')}
     <div class="card"><h1>Sinkronisasi Data Master GezyLogin</h1>
@@ -1681,6 +1768,7 @@ app.get('/admin/sinkronisasi', async ({ user, query }) => {
       <form method="post" action="/admin/sinkronisasi/terapkan" data-konfirmasi="Sinkronkan sekarang? Data master lokal akan mengikuti GezyLogin pusat.">
         <button class="btn" ${berjalan ? 'disabled' : ''}>Sinkronkan Sekarang</button></form>
     </div></div>
+    ${kartuSyncOtomatis(keadaanOtomatis)}
     ${runs.map((r) => `<div class="card"><h2>${esc(r.mode)} — ${esc(r.status)} <span class="muted">${esc(String(r.started_at))}</span></h2>
       ${r.counts ? `<div class="tabel-bungkus"><table><tr><th>Kelompok</th><th>Dibuat</th><th>Diperbarui</th><th>Dilewati</th><th>Gagal</th></tr>
       ${SYNC_GROUPS.map((g) => {
@@ -1696,7 +1784,16 @@ app.get('/admin/sinkronisasi', async ({ user, query }) => {
 });
 
 async function mulaiSinkronisasi(u: User, mode: 'simulasi' | 'terapkan', set: any) {
-  const hasil = await startSync({ mode, triggeredBy: { id: u.id, nama: u.nama } });
+  const hasil = await startSync({
+    mode,
+    triggeredBy: { id: u.id, nama: u.nama },
+    // Terapkan manual yang berhasil bersih meloloskan gerbang
+    // sinkronisasi otomatis + melaporkan status 'manual' ke pusat
+    // (0.2.0). Simulasi tidak dicatat.
+    onSelesai: mode === 'terapkan'
+      ? (report) => catatHasilSinkronisasiManual(report)
+      : undefined,
+  });
   if (!hasil.started) {
     return alih(set, denganGalat('/admin/sinkronisasi', 'Sinkronisasi lain sedang berjalan; tunggu selesai dulu (anti dobel).'));
   }
@@ -1714,6 +1811,30 @@ app.post('/admin/sinkronisasi/terapkan', async ({ user, set }) => {
   const tolak = needAdmin(u);
   if (tolak) return tolak;
   return mulaiSinkronisasi(u, 'terapkan', set);
+});
+
+// Saklar Otomatis/Manual sinkronisasi otomatis (0.2.0). Beralih ke
+// Otomatis langsung meminta satu cek (trigger 'mulai'); gerbang wajib
+// tetap berlaku — sebelum konfigurasi + sinkronisasi manual awal
+// bersih, tidak ada yang diterapkan.
+app.post('/admin/sinkronisasi/mode', async ({ user, body, set }) => {
+  const u = needLogin(user);
+  const tolak = needAdmin(u);
+  if (tolak) return tolak;
+  const mode = String((body as any)?.mode || '');
+  if (mode !== 'otomatis' && mode !== 'manual') {
+    return alih(set, denganGalat('/admin/sinkronisasi', 'Mode sinkronisasi tidak dikenal; pilih Otomatis atau Manual.'));
+  }
+  try {
+    await aturModeSyncOtomatis(mode);
+  } catch {
+    return alih(set, denganGalat('/admin/sinkronisasi', 'Mode gagal disimpan — jalankan bun run migrate (migrasi 002) lalu restart layanan.'));
+  }
+  await logAktivitas(u.id, 'sinkronisasi_otomatis_mode', 'sync_otomatis_state', 1, null, { mode });
+  if (mode === 'otomatis') void mintaCekSyncOtomatis('mulai').catch(() => {});
+  return alih(set, denganPesan('/admin/sinkronisasi', mode === 'otomatis'
+    ? 'Mode sinkronisasi Otomatis disimpan. Cek versi berjalan di latar belakang.'
+    : 'Mode sinkronisasi Manual disimpan. Ketukan dan cek berkala tidak akan menerapkan apa pun.'));
 });
 
 // ---------- Tautan SSO pending ----------
@@ -1959,5 +2080,10 @@ await muatNamaSekolahTersimpan().catch(() => {});
 await failStaleRuns().catch(() => {});
 segarkanNamaSekolahDiLatar();
 setInterval(segarkanNamaSekolahDiLatar, 6 * 60 * 60 * 1000).unref?.();
+// Sinkronisasi otomatis (0.2.0): cek saat mulai berjeda singkat,
+// berkala 15 menit menit :14/:29/:44/:59 WIB, paksa harian 01.00
+// WIB. GEZYLOGIN_AUTO_SYNC=0 mematikan. Belum terkonfigurasi /
+// gerbang belum lolos: diam berstatus menunggu. Semua latar belakang.
+mulaiPenjadwalSyncOtomatis();
 
 app.listen(PORT, () => console.log(`GezyTU ${APP_VERSION} jalan di http://127.0.0.1:${PORT}`));

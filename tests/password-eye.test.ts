@@ -11,8 +11,8 @@ const root = join(import.meta.dir, '..');
 const count = (s: string, needle: string) => s.split(needle).length - 1;
 
 describe('tombol mata kata sandi', () => {
-  test('versi patch 0.1.1', () => {
-    expect(APP_VERSION).toBe('0.1.1');
+  test('versi 0.2.0', () => {
+    expect(APP_VERSION).toBe('0.2.0');
   });
 
   test('tombol mata: type=button, aria-label, ikon mata + mata coret', () => {
@@ -25,13 +25,13 @@ describe('tombol mata kata sandi', () => {
     expect(PW_EYE_BUTTON).toContain('pw-eye-closed');
   });
 
-  test('halaman login: tepat 1 field sandi bermata + footer Versi 0.1.1', () => {
+  test('halaman login: tepat 1 field sandi bermata + footer Versi 0.2.0', () => {
     const html = loginPage();
     expect(count(html, 'type="password"')).toBe(1);
     expect(count(html, 'data-pw-field')).toBe(1);
     expect(count(html, 'data-pw-toggle')).toBe(1);
-    expect(html).toContain('Versi 0.1.1');
-    expect(html).toContain('/public/app.js?v=0.1.1');
+    expect(html).toContain('Versi 0.2.0');
+    expect(html).toContain('/public/app.js?v=0.2.0');
   });
 
   test('index.ts: ganti sandi + buat akun lokal, tepat 2 field bermata', () => {
